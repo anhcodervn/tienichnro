@@ -1,6 +1,7 @@
 <?php
 
 use App\Features\Auth\Controllers\AuthController;
+use App\Http\Controllers\GameHistoryPruneController;
 use App\Models\User;
 use App\Support\SettingStore;
 use Illuminate\Http\Request;
@@ -8,6 +9,9 @@ use Illuminate\Support\Facades\Route;
 
 require base_path('app/Features/Captcha/api.php');
 require base_path('app/Features/Client/GameImage/api.php');
+
+Route::post('nro/cron/prune-game-history', GameHistoryPruneController::class)
+    ->middleware('throttle:6,1')->name('nro.game-history.prune');
 
 Route::post('/auth/login', [AuthController::class, 'apiLogin'])->middleware('throttle:10,1')->name('api.auth.login');
 
