@@ -23,6 +23,7 @@ export const gameVerificationStatuses = {
     pending: 'Chờ xử lý',
     processing: 'Đang lấy cú pháp',
     success: 'Đã lấy cú pháp',
+    verified: 'Tài khoản đã xác thực',
     error: 'Lỗi',
 };
 export const adminGameVerificationService = {

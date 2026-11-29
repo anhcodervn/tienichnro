@@ -106,6 +106,35 @@ test('retry is free only on error or pending older than thirty minutes and stale
     expect(WalletTransaction::count())->toBe(0);
 });
 
+test('already verified accounts complete without SMS actions or retry and appear in filtered histories', function (): void {
+    $order = GameVerificationOrder::factory()->create(['user_id' => $this->owner->id]);
+    $gateway = $this->mock(GameVerificationGatewayService::class);
+    $gateway->shouldReceive('verify')->once()->andReturnNull();
+    $job = new VerifyGameAccount($order->id);
+    $job->handle($this->orders, $gateway);
+    $job->handle($this->orders, $gateway);
+    $order->refresh();
+
+    expect($order->status)->toBe('verified')->and($order->progress_code)->toBe('verified')
+        ->and($order->error_code)->toBeNull()->and($order->sms_syntax)->toBeNull()
+        ->and($order->completed_at)->not->toBeNull()->and($order->active_key)->toBeNull()
+        ->and($order->captcha_api_key)->toBeNull()->and($order->captcha_api_secret)->toBeNull()
+        ->and($order->canRetry())->toBeFalse()
+        ->and($order->progressLogText())->toContain('Tài khoản đã xác thực số điện thoại');
+
+    $this->actingAs($this->owner)->get(route('tools.game-verification', ['status' => 'verified']))
+        ->assertOk()->assertSee('Tài khoản đã xác thực')
+        ->assertDontSee('data-verification-copy-one=', false)->assertDontSee('data-verification-sms-one=', false);
+    $this->postJson(route('tools.game-verification.retry', $order), ['attempt_version' => 1])->assertConflict();
+    $this->postJson(route('tools.game-verification.export'), ['ids' => [$order->id], 'format' => 'sms'])->assertConflict();
+
+    $admin = User::factory()->create(['role' => 'admin']);
+    $this->actingAs($admin)->getJson(route('admin.game-verification.history', ['status' => 'verified']))
+        ->assertOk()->assertJsonPath('data.0.status', 'verified')->assertJsonPath('data.0.status_label', 'Tài khoản đã xác thực');
+    $this->deleteJson(route('admin.game-verification.clear'), ['ids' => [$order->id]])
+        ->assertOk()->assertJsonPath('data.deleted', 1);
+});
+
 test('owner scoped exports support SMS lists and password format but reject foreign or unfinished accounts', function (): void {
     $one = GameVerificationOrder::factory()->create(['user_id' => $this->owner->id, 'username' => 'one', 'status' => 'success', 'sms_syntax' => 'GO NRO-XT one A1b2C3d4']);
     $two = GameVerificationOrder::factory()->create(['user_id' => $this->owner->id, 'username' => 'two', 'status' => 'success', 'sms_syntax' => 'GO NRO-XT two E5f6G7h8']);

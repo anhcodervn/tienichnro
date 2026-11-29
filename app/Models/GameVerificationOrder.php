@@ -16,6 +16,7 @@ class GameVerificationOrder extends Model
         'login_page' => 'Đang mở trang đăng nhập', 'login_captcha' => 'Đang giải captcha đăng nhập',
         'login' => 'Đang đăng nhập tài khoản', 'login_success' => 'Đăng nhập thành công',
         'profile' => 'Đang mở trang thông tin cá nhân', 'extract' => 'Đang lấy cú pháp xác minh',
+        'verified' => 'Tài khoản đã xác thực số điện thoại. Không cần gửi SMS xác minh.',
         'success' => 'Đã lấy cú pháp SMS. Chưa xác nhận gửi tin hoặc xác minh thành công.', 'error' => 'Lấy cú pháp không thành công', 'done' => 'Done — kết thúc lượt xử lý'];
 
     protected $fillable = ['user_id', 'request_id', 'row_index', 'payload_hash', 'username', 'server_code', 'old_password', 'active_key', 'charged_amount'];

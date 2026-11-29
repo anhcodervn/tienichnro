@@ -45,4 +45,4 @@
                         </tbody>
                     </table>
                     </div>
-                    <footer class="grid gap-3 border-t border-slate-100 p-4"><p class="text-xs text-slate-500">Hiển thị {{ $accounts->firstItem() ?? 0 }}–{{ $accounts->lastItem() ?? 0 }} / {{ $accounts->total() }} tài khoản · 20 tài khoản/trang</p>{{ $accounts->links() }}</footer>
+                    <footer class="grid gap-3 border-t border-slate-100 p-4"><p class="text-xs text-slate-500">Hiển thị {{ $accounts->firstItem() ?? 0 }}–{{ $accounts->lastItem() ?? 0 }} / {{ $accounts->total() }} tài khoản · 20 tài khoản/trang</p>{{ $accounts->onEachSide(1)->links('pages.tools.partials.table-pagination') }}</footer>

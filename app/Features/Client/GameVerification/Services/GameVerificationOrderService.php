@@ -172,7 +172,7 @@ class GameVerificationOrderService
             $order->forceFill(['status' => $status, 'progress_code' => $status, 'error_code' => $errorCode,
                 'completed_at' => now(), 'active_key' => null,
                 'sms_syntax' => $status === 'success' ? $syntax : null,
-                ...($status === 'success' ? ['captcha_api_key' => null, 'captcha_api_secret' => null] : []),
+                ...(in_array($status, ['success', 'verified'], true) ? ['captcha_api_key' => null, 'captcha_api_secret' => null] : []),
             ])->save();
 
             return $order;

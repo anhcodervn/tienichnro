@@ -9,7 +9,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class GameVerificationOrderResource extends JsonResource
 {
-    public const STATUSES = ['pending' => 'Chờ xử lý', 'processing' => 'Đang lấy cú pháp', 'success' => 'Đã lấy cú pháp', 'error' => 'Lỗi'];
+    public const STATUSES = ['pending' => 'Chờ xử lý', 'processing' => 'Đang lấy cú pháp', 'success' => 'Đã lấy cú pháp', 'verified' => 'Tài khoản đã xác thực', 'error' => 'Lỗi'];
 
     public const PROGRESS = GameVerificationOrder::LOG_MESSAGES;
 
@@ -19,7 +19,7 @@ class GameVerificationOrderResource extends JsonResource
             return 'Không đăng nhập được. Kiểm tra tài khoản, mật khẩu và server.';
         }
         if ($code === 'SYNTAX_MISSING') {
-            return 'Không tìm thấy cú pháp xác minh. Tài khoản có thể đã xác minh hoặc biểu mẫu đã thay đổi.';
+            return 'Không tìm thấy cú pháp xác minh. Biểu mẫu có thể đã thay đổi.';
         }
 
         return $code === null ? null : GamePasswordOrderResource::errorMessage($code);

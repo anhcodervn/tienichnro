@@ -21,7 +21,7 @@ const selectedIds = ref<number[]>([]);
 const selectableRows = computed(() => rows.value.filter(canDelete));
 const allSelected = computed(() => selectableRows.value.length > 0 && selectableRows.value.every((row) => selectedIds.value.includes(row.id)));
 function canDelete(row: VerificationOrder) {
-    return ['success', 'error'].includes(row.status) && Boolean(row.completed_at);
+    return ['success', 'verified', 'error'].includes(row.status) && Boolean(row.completed_at);
 }
 function syncSelection() {
     selectedIds.value = selectedIds.value.filter((id) => selectableRows.value.some((row) => row.id === id));

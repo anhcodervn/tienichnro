@@ -54,7 +54,24 @@ test('verification logs in with personal captcha and extracts both source markup
 test('missing syntax and different account responses fail without exposing upstream content', function (string $html): void {
     $this->profile = $html;
     expect(fn () => app(GameVerificationGatewayService::class)->verify('my-account', 'private-password', 3, fn () => null, ['key' => 'ak_user', 'secret' => 'sk_user']))->toThrow(GamePasswordFailure::class, 'SYNTAX_MISSING');
-})->with(['<h2 class="font-mono">GO NRO-XT different-account A1b2C3d4</h2>', '<html>private-password and cookies</html>']);
+})->with(['<h2 class="font-mono">GO NRO-XT different-account A1b2C3d4</h2>', '<html>private-password and cookies</html>', '<span>Tài khoản chưa được xác minh số điện thoại : *******824</span>', '<script>Tài Khoản đã được xác minh số điện thoại : *******824</script>']);
+
+test('verified phone notices take precedence over SMS syntax without retaining phone details', function (string $html): void {
+    $this->profile = $html;
+    $syntax = app(GameVerificationGatewayService::class)->verify('my-account', 'private-password', 3, fn () => null, ['key' => 'ak_user', 'secret' => 'sk_user']);
+
+    expect($syntax)->toBeNull();
+    foreach ($this->jars as $jar) {
+        expect($jar->count())->toBe(0);
+    }
+})->with([
+    'provided markup' => '<div class="bg-green-100 border border-dashed border-[#ff9933]/30 rounded-xl p-4 text-center space-y-3.5">
+        <span class="text-[11px] font-black text-green-700 uppercase block">Tài Khoản đã được xác minh
+            số điện thoại : *******824</span>
+    </div>',
+    'uppercase and entities' => '<span>TÀI KHOẢN ĐÃ ĐƯỢC XÁC MINH&nbsp; SỐ ĐIỆN THOẠI: *******999</span>',
+    'stale syntax' => '<div class="text-2xl font-mono"><span>A1b2C3d4</span></div><span>Tài Khoản đã được xác minh số điện thoại : *******824</span>',
+]);
 
 test('failed login cannot reach the personal page and missing captcha never uses a website key', function (): void {
     $this->loggedIn = false;

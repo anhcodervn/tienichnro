@@ -14,6 +14,6 @@ class GameVerificationHistoryRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['q' => ['nullable', 'string', 'max:100'], 'status' => ['nullable', Rule::in(['pending', 'processing', 'success', 'error'])], 'page' => ['nullable', 'integer', 'min:1']];
+        return ['q' => ['nullable', 'string', 'max:100'], 'status' => ['nullable', Rule::in(['pending', 'processing', 'success', 'verified', 'error'])], 'page' => ['nullable', 'integer', 'min:1']];
     }
 }

@@ -1,4 +1,4 @@
-<div class="min-w-0 overflow-x-auto">
+<div class="min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
     <table class="w-full min-w-[64rem] text-left text-sm">
         <thead class="border-b border-slate-200 bg-slate-50 text-xs text-slate-500"><tr><th class="px-4 py-3">#</th><th class="px-4 py-3">Tài khoản / Server</th><th class="px-4 py-3">Trạng thái</th><th class="px-4 py-3">Tiến trình</th><th class="px-4 py-3">Log xử lý</th><th class="px-4 py-3">Phí</th><th class="px-4 py-3">Thời gian</th><th class="px-4 py-3">Thao tác</th></tr></thead>
         <tbody class="divide-y divide-slate-100">
@@ -29,4 +29,4 @@
         </tbody>
     </table>
 </div>
-@if($orders)<footer class="grid gap-3 border-t border-slate-100 p-4"><p class="text-xs text-slate-500">{{ $orders->total() }} yêu cầu</p>{{ $orders->links() }}</footer>@endif
+@if($orders)<footer class="grid gap-3 border-t border-slate-100 p-4"><p class="text-xs text-slate-500">{{ $orders->total() }} yêu cầu</p>{{ $orders->onEachSide(1)->links('pages.tools.partials.table-pagination') }}</footer>@endif

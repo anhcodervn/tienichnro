@@ -39,7 +39,7 @@ class VerifyGameAccount implements ShouldQueue
             $syntax = $gateway->verify($order->username, $order->old_password, $order->server_code,
                 fn (string $phase) => $orders->progress($order->id, $phase, $version),
                 ['key' => $order->captcha_api_key, 'secret' => $order->captcha_api_secret]);
-            $orders->finish($order->id, 'success', attemptVersion: $version, syntax: $syntax);
+            $orders->finish($order->id, $syntax === null ? 'verified' : 'success', attemptVersion: $version, syntax: $syntax);
         } catch (GamePasswordFailure $exception) {
             $orders->finish($order->id, 'error', $exception->reason, attemptVersion: $version);
         } catch (Throwable) {

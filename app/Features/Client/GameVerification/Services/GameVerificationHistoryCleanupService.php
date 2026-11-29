@@ -57,7 +57,7 @@ class GameVerificationHistoryCleanupService
 
     private function eligible(?CarbonInterface $cutoff = null): Builder
     {
-        return GameVerificationOrder::query()->whereIn('status', ['success', 'error'])->whereNull('active_key')
+        return GameVerificationOrder::query()->whereIn('status', ['success', 'verified', 'error'])->whereNull('active_key')
             ->whereNotNull('completed_at')->when($cutoff !== null, fn (Builder $query) => $query->where('completed_at', '<', $cutoff));
     }
 }

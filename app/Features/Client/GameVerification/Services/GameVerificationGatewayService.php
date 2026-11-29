@@ -20,7 +20,8 @@ class GameVerificationGatewayService
 
     public function __construct(private readonly GamePasswordCaptchaService $solver) {}
 
-    public function verify(string $username, string $password, int $server, callable $progress, array $captchaCredentials): string
+    /** Returns the SMS syntax, or null when the account is already verified. */
+    public function verify(string $username, string $password, int $server, callable $progress, array $captchaCredentials): ?string
     {
         if (blank($captchaCredentials['key'] ?? null) || blank($captchaCredentials['secret'] ?? null)) {
             throw new GamePasswordFailure('USER_SOLVER_NOT_CONFIGURED');
@@ -35,12 +36,8 @@ class GameVerificationGatewayService
             $progress('profile');
             $html = $this->client($cookies, $deadline)->get(self::BASE.'/app/thong-tin-ca-nhan')->throw()->body();
             $progress('extract');
-            $syntax = $this->extractSyntax($html, $username);
-            if ($syntax === null) {
-                throw new GamePasswordFailure('SYNTAX_MISSING');
-            }
 
-            return $syntax;
+            return $this->extractSyntax($html, $username);
         } catch (Throwable $exception) {
             throw new GamePasswordFailure($exception instanceof GamePasswordFailure ? $exception->reason : 'REMOTE_UNAVAILABLE');
         } finally {
@@ -55,6 +52,12 @@ class GameVerificationGatewayService
             $document = new DOMDocument;
             $document->loadHTML('<?xml encoding="UTF-8">'.($html ?: '<html></html>'));
             $xpath = new DOMXPath($document);
+            foreach ($xpath->query('//span') as $node) {
+                $text = preg_replace('/[\s\x{00a0}]+/u', ' ', trim($node->textContent));
+                if (preg_match('/^Tài Khoản đã được xác minh số điện thoại\s*:/iu', $text)) {
+                    return null;
+                }
+            }
             $nodes = $xpath->query('//div[contains(concat(" ", normalize-space(@class), " "), " text-2xl ") and contains(concat(" ", normalize-space(@class), " "), " font-mono ")]//span');
             foreach ($nodes as $node) {
                 $otp = trim($node->textContent);
@@ -69,7 +72,7 @@ class GameVerificationGatewayService
                 }
             }
 
-            return null;
+            throw new GamePasswordFailure('SYNTAX_MISSING');
         } finally {
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
