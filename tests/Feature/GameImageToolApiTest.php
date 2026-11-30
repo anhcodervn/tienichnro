@@ -45,13 +45,22 @@ function toolDecryptPassword(array $envelope, string $privateKey): string|false
         base64_decode($envelope['iv'], true), base64_decode($envelope['tag'], true), base64_decode($envelope['aad'], true));
 }
 
-function toolCaptureZip(string $prefix = '', bool $executable = false): UploadedFile
+function toolCaptureZip(string $prefix = '', bool $executable = false, ?string $petStatus = null, ?string $omitPanel = null, ?string $box84Status = null, ?string $manifestContent = null): UploadedFile
 {
     $path = Storage::disk('local')->path('capture-'.Str::uuid().'.zip');
     $zip = new PharData($path, 0, null, Phar::ZIP);
     $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJXkAAAAASUVORK5CYII=');
     foreach ([...GameImageAssetService::PANELS, 'details/item-0047.png', 'details/item-0085.png'] as $file) {
+        if (($petStatus !== null && $file === 'panel-pet.png') || ($box84Status !== null && $file === 'box-84.png') || $file === $omitPanel) {
+            continue;
+        }
         $zip->addFromString($prefix.$file, $png);
+    }
+    if ($manifestContent !== null || $petStatus !== null || $box84Status !== null) {
+        $zip->addFromString($prefix.'listItem.json', $manifestContent ?? json_encode([
+            'pet' => ['status' => $petStatus],
+            'inventory' => ['box_84' => ['status' => $box84Status]],
+        ], JSON_THROW_ON_ERROR));
     }
     $zip->addFromString($prefix.'metadata.json', '{"cName":"kztiger"}');
     if ($executable) {
@@ -162,6 +171,135 @@ test('ZIP upload extracts root or wrapped folders into public cName directory an
     $zip = new PharData($download->baseResponse->getFile()->getPathname());
     expect(isset($zip['details/item-0085.png']))->toBeTrue()->and($zip['_account.json']->getContent())->not->toContain('game-secret');
 })->with(['', 'kztiger/']);
+
+test('tool completes a capture without a pet panel when the manifest confirms no pet', function (string $prefix): void {
+    $this->postJson(route('api.game-image.claim', $this->account), $this->claim)->assertOk();
+    $payload = [...$this->claim, 'cName' => 'kztiger', 'package' => toolCaptureZip($prefix, petStatus: 'absent')];
+    $this->postJson(route('api.game-image.upload', $this->account), $payload)
+        ->assertOk()->assertJsonPath('data.status', 'success');
+    $account = $this->account->fresh();
+    expect($account->capture_files)->not->toContain('panel-pet.png')
+        ->toContain('panel-quest.png', 'bag.png', 'box.png', 'box-84.png', 'listItem.json')
+        ->and($account->refunded_at)->toBeNull()
+        ->and($this->wallet->fresh()->balance)->toBe(900);
+    Storage::disk('game-image-uploads')->assertExists($account->capture_directory.'/bag.png');
+    $this->postJson(route('api.game-image.upload', $this->account), [...$payload, 'package' => toolCaptureZip($prefix, petStatus: 'absent')])
+        ->assertOk()->assertJsonPath('data.status', 'success');
+    expect($account->fresh()->capture_directory)->toBe($account->capture_directory)
+        ->and($this->wallet->fresh()->balance)->toBe(900);
+})->with(['', 'kztiger/']);
+
+test('tool still rejects incomplete captures without confirmed pet absence', function (?string $petStatus, ?string $omitPanel): void {
+    $this->postJson(route('api.game-image.claim', $this->account), $this->claim)->assertOk();
+    $this->postJson(route('api.game-image.upload', $this->account), [
+        ...$this->claim, 'cName' => 'kztiger', 'package' => toolCaptureZip(petStatus: $petStatus, omitPanel: $omitPanel),
+    ])->assertUnprocessable();
+    expect($this->account->fresh()->status)->toBe('processing')
+        ->and(Storage::disk('game-image-uploads')->allFiles())->toBeEmpty();
+})->with([
+    'no manifest' => [null, 'panel-pet.png'],
+    'pet request timed out' => ['no_response', null],
+    'pet capture failed' => ['render_failed', null],
+    'pet exists' => ['captured', null],
+    'no pet but missing box' => ['absent', 'box.png'],
+]);
+
+test('tool accepts a quest locked future box but rejects failed future box captures', function (string $prefix, string $boxStatus, bool $success): void {
+    $this->postJson(route('api.game-image.claim', $this->account), $this->claim)->assertOk();
+    $response = $this->postJson(route('api.game-image.upload', $this->account), [
+        ...$this->claim, 'cName' => 'kztiger',
+        'package' => toolCaptureZip($prefix, petStatus: 'absent', box84Status: $boxStatus),
+    ]);
+    if ($success) {
+        $response->assertOk()->assertJsonPath('data.status', 'success');
+        expect($this->account->fresh()->capture_files)->not->toContain('box-84.png', 'panel-pet.png')
+            ->toContain('bag.png', 'box.png', 'listItem.json');
+    } else {
+        $response->assertUnprocessable();
+        expect($this->account->fresh()->status)->toBe('processing');
+    }
+})->with([
+    'quest locked' => ['', 'skipped_quest_requirement', true],
+    'quest locked wrapped' => ['kztiger/', 'skipped_quest_requirement', true],
+    'travel failed' => ['', 'travel_failed', false],
+    'no NPC' => ['', 'npc_not_found', false],
+    'no chest data' => ['', 'no_chest_response', false],
+]);
+
+test('manifest exemptions save only actual files and retries preserve the charge and capture', function (string $prefix, ?string $petStatus, ?string $boxStatus): void {
+    $this->postJson(route('api.game-image.claim', $this->account), $this->claim)->assertOk();
+    $upload = fn (): UploadedFile => toolCaptureZip($prefix, petStatus: $petStatus, box84Status: $boxStatus);
+    $payload = [...$this->claim, 'cName' => 'kztiger'];
+    $this->post(route('api.game-image.upload', $this->account), [...$payload, 'package' => $upload()], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('data.status', 'success');
+    $account = $this->account->fresh();
+    $expected = array_values(array_diff(GameImageAssetService::PANELS, [
+        ...($petStatus === 'absent' ? ['panel-pet.png'] : []),
+        ...($boxStatus === 'skipped_quest_requirement' ? ['box-84.png'] : []),
+    ]));
+    expect($account->capture_files)->toEqualCanonicalizing([...$expected, 'details/item-0047.png', 'details/item-0085.png', 'listItem.json', 'metadata.json']);
+    foreach ($account->capture_files as $file) {
+        Storage::disk('game-image-uploads')->assertExists($account->capture_directory.'/'.$file);
+    }
+    foreach (array_diff(GameImageAssetService::PANELS, $expected) as $file) {
+        Storage::disk('game-image-uploads')->assertMissing($account->capture_directory.'/'.$file);
+    }
+    $this->postJson(route('api.game-image.upload', $this->account), [...$payload, 'package' => $upload()])
+        ->assertOk()->assertJsonPath('data.status', 'success');
+    expect($account->fresh()->capture_directory)->toBe($account->capture_directory)
+        ->and($account->completed_at)->not->toBeNull()
+        ->and($account->refunded_at)->toBeNull()
+        ->and($this->wallet->fresh()->balance)->toBe(900)
+        ->and(WalletTransaction::query()->count())->toBe(1)
+        ->and(Storage::disk('game-image-uploads')->allFiles())->toHaveCount(count($account->capture_files));
+})->with(['root' => '', 'wrapped' => 'kztiger/'])->with([
+    'no pet' => ['absent', null],
+    'quest locked box' => [null, 'skipped_quest_requirement'],
+    'both exemptions' => ['absent', 'skipped_quest_requirement'],
+]);
+
+test('missing capture responses identify the image and manifest reason', function (string $panel, ?string $manifest, string $reason): void {
+    $this->postJson(route('api.game-image.claim', $this->account), $this->claim)->assertOk();
+    $response = $this->postJson(route('api.game-image.upload', $this->account), [
+        ...$this->claim, 'cName' => 'kztiger',
+        'package' => toolCaptureZip('kztiger/', omitPanel: $panel, manifestContent: $manifest),
+    ])->assertUnprocessable()->assertJsonValidationErrors('files');
+    expect(implode(' ', $response->json('errors.files')))->toContain($panel, $reason)
+        ->and($this->account->fresh()->status)->toBe('processing')
+        ->and($this->wallet->fresh()->balance)->toBe(900)
+        ->and(Storage::disk('game-image-uploads')->allFiles())->toBeEmpty()
+        ->and(Storage::disk('local')->allFiles('game-image-uploads'))->toBeEmpty();
+})->with([
+    'missing manifest pet' => ['panel-pet.png', null, 'thiếu listItem.json'],
+    'missing manifest box' => ['box-84.png', null, 'thiếu listItem.json'],
+    'invalid JSON' => ['panel-pet.png', '{broken', 'không hợp lệ'],
+    'invalid manifest type' => ['box-84.png', 'null', 'không hợp lệ'],
+    'invalid status type' => ['box-84.png', '{"inventory":{"box_84":{"status":[]}}}', 'không hợp lệ'],
+    'missing status' => ['panel-pet.png', '{}', 'pet.status'],
+    'pet no response' => ['panel-pet.png', '{"pet":{"status":"no_response"}}', 'no_response'],
+    'box travel failed' => ['box-84.png', '{"inventory":{"box_84":{"status":"travel_failed"}}}', 'travel_failed'],
+    'box NPC not found' => ['box-84.png', '{"inventory":{"box_84":{"status":"npc_not_found"}}}', 'npc_not_found'],
+    'box no chest response' => ['box-84.png', '{"inventory":{"box_84":{"status":"no_chest_response"}}}', 'no_chest_response'],
+    'box no response' => ['box-84.png', '{"inventory":{"box_84":{"status":"no_response"}}}', 'no_response'],
+    ...array_combine(
+        ['quest required', 'inventory required', 'skills required', 'tree required', 'bag required', 'box required'],
+        array_map(fn (string $panel): array => [$panel, '{"pet":{"status":"absent"},"inventory":{"box_84":{"status":"skipped_quest_requirement"}}}', 'luôn bắt buộc'],
+            ['panel-quest.png', 'panel-inventory.png', 'panel-skills.png', 'npc-4-magic-tree.png', 'bag.png', 'box.png']),
+    ),
+]);
+
+test('failed captures report both missing optional panels without completing the order', function (): void {
+    $this->postJson(route('api.game-image.claim', $this->account), $this->claim)->assertOk();
+    $response = $this->postJson(route('api.game-image.upload', $this->account), [
+        ...$this->claim, 'cName' => 'kztiger',
+        'package' => toolCaptureZip('kztiger/', petStatus: 'no_response', box84Status: 'npc_not_found'),
+    ])->assertUnprocessable()->assertJsonCount(2, 'errors.files');
+    expect($response->json('errors.files.0'))->toContain('panel-pet.png', 'pet.status', 'no_response')
+        ->and($response->json('errors.files.1'))->toContain('box-84.png', 'inventory.box_84.status', 'npc_not_found')
+        ->and($this->account->fresh()->status)->toBe('processing')
+        ->and($this->account->fresh()->completed_at)->toBeNull()
+        ->and(Storage::disk('game-image-uploads')->allFiles())->toBeEmpty();
+});
 
 test('tool errors refund once and recapture becomes pending for a new claim version', function (): void {
     $this->postJson(route('api.game-image.claim', $this->account), $this->claim)->assertOk();

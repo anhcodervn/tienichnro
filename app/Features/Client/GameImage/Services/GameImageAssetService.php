@@ -57,8 +57,34 @@ class GameImageAssetService
         if (in_array('_account.json', $paths, true)) {
             throw ValidationException::withMessages(['paths' => 'Tên _account.json được dành cho thông tin gói tải về.']);
         }
-        if (array_diff(self::PANELS, $paths) !== []) {
-            throw ValidationException::withMessages(['files' => 'Bộ dữ liệu phải có đầy đủ 8 ảnh panel gốc.']);
+        $optionalPanels = [
+            'panel-pet.png' => ['pet.status', 'absent'],
+            'box-84.png' => ['inventory.box_84.status', 'skipped_quest_requirement'],
+        ];
+        $manifestIndex = array_search('listItem.json', $paths, true);
+        $manifest = $manifestIndex === false ? null : json_decode($files[$manifestIndex]->getContent());
+        $missingPanelErrors = [];
+        foreach (array_diff(self::PANELS, $paths) as $panel) {
+            if (! isset($optionalPanels[$panel])) {
+                $missingPanelErrors[] = "Thiếu ảnh {$panel}: ảnh này luôn bắt buộc.";
+
+                continue;
+            }
+            [$statusPath, $allowedStatus] = $optionalPanels[$panel];
+            if ($manifestIndex === false) {
+                $missingPanelErrors[] = "Thiếu ảnh {$panel}: thiếu listItem.json để xác nhận {$statusPath} = {$allowedStatus}.";
+            } elseif (! is_object($manifest)) {
+                $missingPanelErrors[] = "Thiếu ảnh {$panel}: listItem.json không hợp lệ, cần một đối tượng JSON.";
+            } else {
+                $status = data_get($manifest, $statusPath);
+                if ($status !== $allowedStatus) {
+                    $reason = is_string($status) ? Str::limit($status, 100) : 'thiếu hoặc không hợp lệ';
+                    $missingPanelErrors[] = "Thiếu ảnh {$panel}: {$statusPath} = {$reason}; chỉ được bỏ ảnh khi {$statusPath} = {$allowedStatus}.";
+                }
+            }
+        }
+        if ($missingPanelErrors !== []) {
+            throw ValidationException::withMessages(['files' => $missingPanelErrors]);
         }
         $total = 0;
         foreach ($files as $index => $file) {
@@ -166,7 +192,7 @@ class GameImageAssetService
                 $files[] = new UploadedFile($disk->path($target), basename($path), null, null, true);
                 $paths[] = $path;
             }
-            if (array_diff(self::PANELS, $paths) !== [] && $paths !== []) {
+            if ($paths !== [] && str_contains($paths[0], '/')) {
                 $root = explode('/', $paths[0])[0].'/';
                 if (count(array_filter($paths, fn (string $path): bool => str_starts_with($path, $root))) === count($paths)) {
                     $paths = array_map(fn (string $path): string => substr($path, strlen($root)), $paths);
