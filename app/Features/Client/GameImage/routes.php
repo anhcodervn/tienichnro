@@ -20,7 +20,8 @@ Route::middleware(['auth', 'cache.headers:no_store;private'])->group(function ()
     Route::patch('/ghep-anh-game/{account}/thong-tin', [GameImageController::class, 'details'])->whereNumber('account')->name('tools.game-image.details');
     Route::post('/ghep-anh-game/{account}/quan-ly', [GameImageController::class, 'control'])->whereNumber('account')->name('tools.game-image.control');
     Route::post('/ghep-anh-game/{account}/du-lieu', [GameImageController::class, 'capture'])->whereNumber('account')->name('tools.game-image.capture');
-    Route::get('/ghep-anh-game/{account}/du-lieu.zip', [GameImageController::class, 'downloadData'])->whereNumber('account')->name('tools.game-image.download-data');
+    Route::get('/ghep-anh-game/{account}/du-lieu', [GameImageController::class, 'downloadData'])->whereNumber('account')->name('tools.game-image.download-data');
+    Route::get('/ghep-anh-game/{account}/du-lieu.zip', [GameImageController::class, 'downloadData'])->whereNumber('account');
     Route::get('/ghep-anh-game/{account}/anh-ghep', [GameImageController::class, 'preview'])->whereNumber('account')->name('tools.game-image.preview');
     Route::get('/ghep-anh-game/{account}/anh-nguon/{path}', [GameImageController::class, 'source'])->whereNumber('account')->where('path', '.+')->name('tools.game-image.source');
     Route::get('/ghep-anh-game/{account}/dieu-chinh', [GameImageController::class, 'edit'])->whereNumber('account')->name('tools.game-image.edit');

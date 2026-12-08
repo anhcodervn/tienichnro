@@ -17,6 +17,7 @@ export type GameImageHistoryRow = {
     server: string;
     status: GameImageStatus;
     capture_version: number;
+    has_assets: boolean;
     error_code: string | null;
     error_message: string | null;
     charged_amount: number;
@@ -26,7 +27,16 @@ export type GameImageHistoryRow = {
     processing_at: string | null;
     completed_at: string | null;
 };
+export type GameImageAssets = {
+    capture_urls: Record<string, string>;
+    capture_files: string[];
+    preview_url: string | null;
+    data_download_url: string | null;
+};
 export const adminGameImageService = {
+    async assets(id: number): Promise<GameImageAssets> {
+        return (await api.get(`/api/admin-api/game-image/accounts/${id}/assets`)).data.data;
+    },
     async configuration(): Promise<{ price: number | null }> {
         return (await api.get('/api/admin-api/game-image/configuration')).data.data;
     },

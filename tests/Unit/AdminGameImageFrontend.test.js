@@ -14,7 +14,10 @@ async function environment(file, overrides = {}) {
     const calls = [];
     const errors = [];
     const notices = [];
-    const exposed = file === 'configuration' ? 'load, save, price, saving, errorMessage, openSeo, seo, tab' : 'load, rows, q, status, page, total, openEdit, closeEdit, draft, editing, saveAccount, removeAccount';
+    const exposed =
+        file === 'configuration'
+            ? 'load, save, price, saving, errorMessage, openSeo, seo, tab'
+            : 'load, rows, q, status, page, total, openEdit, closeEdit, draft, editing, saveAccount, removeAccount, openAssets, closeAssets, viewing, assets, assetsLoading, assetsFailed';
     const source = readFileSync(new URL(`../../resources/js/pages/admin/game-image/${file}.vue`, import.meta.url), 'utf8').replace(
         '</script>',
         `defineExpose({${exposed}});\n</script>`,
@@ -57,6 +60,7 @@ async function environment(file, overrides = {}) {
                                     username: 'game-account',
                                     server: 'Server 1',
                                     status: 'error',
+                                    has_assets: true,
                                     error_message: '<script>bad</script>',
                                     charged_amount: 100,
                                     refunded_at: '2026-11-16T10:00:00Z',
@@ -183,7 +187,6 @@ test('admin menu and router expose separate image configuration and capture hist
     }
 });
 
-
 test('admin account edits omit an unchanged password and clear password input after saving', async () => {
     const updates = [];
     const env = await environment('history', { update: async (id, data) => updates.push({ id, data }) });
@@ -209,4 +212,61 @@ test('deleting an account requires confirmation and sends the current capture ve
     const confirmed = await environment('history', { confirmDelete: true, remove: async (...args) => removed.push(args) });
     await confirmed.state.removeAccount({ ...confirmed.state.rows.value[0], capture_version: 3 });
     assert.deepEqual(removed, [[1, 3]]);
+});
+
+test('admin opens saved source and composed image assets and clears them on close', async () => {
+    const requests = [];
+    const saved = {
+        capture_urls: { 'panel-quest.png': '/admin/source.png' },
+        capture_files: ['panel-quest.png', 'listItem.json'],
+        preview_url: '/admin/preview',
+        data_download_url: '/admin/data.zip',
+    };
+    const env = await environment('history', {
+        assets: async (id) => {
+            requests.push(id);
+            return saved;
+        },
+    });
+    assert.match(env.html, /Xem ảnh \/ source/);
+    await env.state.openAssets(env.state.rows.value[0]);
+    assert.deepEqual(requests, [1]);
+    assert.deepEqual(env.state.assets.value, saved);
+    assert.equal(env.state.viewing.value.id, 1);
+    assert.equal(env.state.assetsLoading.value, false);
+    env.state.closeAssets();
+    assert.equal(env.state.assets.value, null);
+    assert.equal(env.state.viewing.value, null);
+});
+
+test('closing the asset viewer ignores a late response and failed loads can be retried', async () => {
+    let finish;
+    let fail = false;
+    const saved = { capture_urls: {}, capture_files: [], preview_url: null, data_download_url: null };
+    const env = await environment('history', {
+        assets: () =>
+            fail
+                ? Promise.reject(new Error('offline'))
+                : new Promise((resolve) => {
+                      finish = resolve;
+                  }),
+    });
+    const pending = env.state.openAssets(env.state.rows.value[0]);
+    assert.equal(env.state.assetsLoading.value, true);
+    env.state.closeAssets();
+    finish(saved);
+    await pending;
+    assert.equal(env.state.assets.value, null);
+    assert.equal(env.state.viewing.value, null);
+    fail = true;
+    await env.state.openAssets(env.state.rows.value[0]);
+    assert.equal(env.state.assetsFailed.value, true);
+    assert.equal(env.state.assetsLoading.value, false);
+    assert.equal(env.errors.length, 1);
+    fail = false;
+    const retry = env.state.openAssets(env.state.rows.value[0]);
+    finish(saved);
+    await retry;
+    assert.equal(env.state.assetsFailed.value, false);
+    assert.deepEqual(env.state.assets.value, saved);
 });
