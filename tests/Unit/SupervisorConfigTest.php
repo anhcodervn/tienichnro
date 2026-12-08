@@ -13,7 +13,7 @@ test('napcarot uses one supervisor file for all long running processes', functio
         ->toContain('[program:napcarot-scheduler]')
         ->toContain('[program:napcarot-reverb]')
         ->toContain('[group:napcarot]')
-        ->toContain('programs=napcarot-worker,napcarot-scheduler,napcarot-reverb');
+        ->toContain('programs=napcarot-worker,napcarot-game-password,napcarot-scheduler,napcarot-reverb');
 });
 
 test('supervisor worker timeout stays below every configured queue retry window', function () {
@@ -95,4 +95,21 @@ test('development queue listener also consumes game data chunks', function (): v
 
     expect($matches)->toHaveKey(1)
         ->and(explode(',', $matches[1]))->toContain('mails', 'user-logs', 'game-data', 'default');
+});
+
+test('password worker consumes its dedicated connection with enough time to finish jobs', function (): void {
+    $projectRoot = dirname(__DIR__, 2);
+    $config = parse_ini_file($projectRoot.'/deploy/supervisor/napcarot.conf', true, INI_SCANNER_RAW);
+    $queueConfig = require $projectRoot.'/config/queue.php';
+    $worker = $config['program:napcarot-game-password'] ?? [];
+
+    expect($worker)->toHaveKeys(['command', 'stopwaitsecs', 'autostart', 'autorestart', 'stdout_logfile']);
+    expect($worker['command'])->toContain('queue:work game_password --queue=game-password')
+        ->toContain('--tries=1')->toContain('--timeout=300');
+    expect((int) $worker['stopwaitsecs'])->toBeGreaterThan(300)
+        ->and($queueConfig['connections']['game_password']['retry_after'])->toBeGreaterThan(300)
+        ->and($worker['autostart'])->toBe('true')
+        ->and($worker['autorestart'])->toBe('true')
+        ->and($worker['stdout_logfile'])->toContain('game-password-worker-');
+    expect(explode(',', $config['group:napcarot']['programs']))->toContain('napcarot-game-password');
 });
